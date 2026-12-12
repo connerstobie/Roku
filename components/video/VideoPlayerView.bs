@@ -3405,9 +3405,14 @@ sub ReportPlayback(state = "update" as string)
     end if
 
     params = playbackReportParams()
-    if isValid(m.top.content) and isValid(m.top.content.live) and m.top.content.live
+    live = isValid(m.top.content) and isValid(m.top.content.live) and m.top.content.live
+    if live
         m.bufferCheckTimer.duration = 30
     end if
+    ' A stopped player reads 0, and the server takes a stop at 0 as never watched and clears the
+    ' viewer's place. So a stop at 0 from a stream that failed, before it started or while it played,
+    ' gives the place play got to, else the one it was asked to start from.
+    if state = "stop" and params.PositionTicks = 0 and not live and not playsFromSilo() then params.PositionTicks = stopPlaceTicks()
 
     if inArray(["stop", "finished"], state) then restoreCaptionMode()
 
@@ -3415,6 +3420,14 @@ sub ReportPlayback(state = "update" as string)
     ' shared one can take its place and leave the server holding the tuner
     sendPlaystate(state, params, state = "stop" and isValidAndNotEmpty(params.LiveStreamId))
 end sub
+
+' Where a stop that reads 0 leaves the viewer: the place play got to, on the stream's own clock as
+' every report is, else where this load was asked to start
+function stopPlaceTicks() as longinteger
+    seconds = m.playedTo - m.timelineOffset
+    if seconds <= 0 and isValid(m.top.content) then seconds = m.top.content.PlayStart ?? 0
+    return Int(seconds) * 10000000&
+end function
 
 function playbackReportParams() as object
     params = {

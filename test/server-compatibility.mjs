@@ -916,6 +916,8 @@ for (const closer of ['stopAsViewer', 'openGuide']) {
     assert.match(playerView.match(new RegExp(`sub ${closer}\\([^]*?end sub`))[0], /dropPendingPlayback\(\)[^]*?callFunc\("clear"\)/, `${closer} calls off pending playback before it clears the queue`);
 }
 assert.match(playerView, /sub abandonLoad\(closing = false as boolean\)\s+if closing\s+m\.closed = true\s+m\.startDelayTimer\.control = "stop"\s+m\.startHeld = false/, 'Every closing path calls off the start delay');
+assert.match(playerView, /if state = "stop" and params\.PositionTicks = 0 and not live and not playsFromSilo\(\) then params\.PositionTicks = stopPlaceTicks\(\)/, 'A stop that reads 0 from a stream that failed keeps the viewer\'s place');
+assert.match(playerView, /function stopPlaceTicks\(\) as longinteger\s+seconds = m\.playedTo - m\.timelineOffset\s+if seconds <= 0 and isValid\(m\.top\.content\) then seconds = m\.top\.content\.PlayStart \?\? 0/, 'A start that never played keeps the place it was asked to start from');
 assert.match(playerView, /sub onStartDelayElapsed\(\)[^]*?if not m\.startHeld or m\.loadInFlight then return/, 'A delay that fires after the player closed starts nothing');
 assert.match(playerView, /sub replaceLoadTask\(\)\s+previous = m\.LoadMetaDataTask\s+abandonLoad\(\)/, 'A load a newer one replaces leaves the playing to it');
 assert.match(playerView, /if closing then releaseLoadOnClose\(previous\)\s+previous\.abandoned = true/, 'The task hears whether the player is closing before it is set aside');

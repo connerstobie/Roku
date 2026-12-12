@@ -256,6 +256,9 @@ sub init()
     m.lastBufferError = 0 ' Timestamp of last buffering error
     ' Where play last got to in the title
     m.playedTo = 0
+    ' A seek asked for that the player hasn't landed on yet, on the title's clock
+    m.seekLanding = invalid
+    m.seekLandingMisses = 0
     m.playbackSpeed = 1.0
     ' The bitrate cap picked from the controls, kept for the rest of this player, zero for none
     m.maxBitrate = 0
@@ -1886,18 +1889,39 @@ end sub
 ' cost of asking the server again. The server isn't told it stopped, since that ends its
 ' session and deletes the stream this restarts.
 sub retryPlaybackInPlace()
-    currentPosition = retryFrom(m.top.position, m.playedTo - m.timelineOffset)
+    currentPosition = retryFrom(m.top.position, m.playedTo - m.timelineOffset, seekLandingOnStream())
     m.suppressStopReport = true
     m.top.control = VideoControl.STOP
     m.top.seek = currentPosition
     m.top.control = VideoControl.PLAY
 end sub
 
-' Where a retry picks up: where the stream is, or where play last got to when it failed before
-' reaching its start, which reads 0 and would start the title over
-function retryFrom(reported as float, playedTo as float) as float
+' Where a retry picks up: a seek still landing, since the stream fails most often while a seek's
+' part is still being made and the place it left is behind it; else where the stream is, or where
+' play last got to when it failed before reaching its start, which reads 0 and would start the title
+' over
+function retryFrom(reported as float, playedTo as float, landing = invalid as dynamic) as float
+    if isValid(landing) then return landing
     if reported > 0 then return reported
     return playedTo
+end function
+
+' A seek has landed once the video plays near its target, or plays on somewhere else for a few
+' reports, so a later retry goes back to following the stream
+sub noteSeekLanded(position as float)
+    if not isValid(m.seekLanding) or not isStringEqual(m.top.state, MediaPlaybackState.PLAYING) then return
+    if Abs(position - m.seekLanding) < 60
+        m.seekLanding = invalid
+        return
+    end if
+    m.seekLandingMisses++
+    if m.seekLandingMisses >= 5 then m.seekLanding = invalid
+end sub
+
+' A seek still landing, on the stream's own clock
+function seekLandingOnStream() as dynamic
+    if not isValid(m.seekLanding) then return invalid
+    return m.seekLanding - m.timelineOffset
 end function
 
 ' Ask the server for playback again from where we are, the way picking the item
@@ -1905,7 +1929,7 @@ end function
 ' brought back by restarting the same URL, which is why replaying by hand works
 ' when the in place retry does not.
 sub retryPlaybackFromServer(startSeconds = -1 as float)
-    if startSeconds < 0 then startSeconds = retryFrom(mediaPosition(), m.playedTo)
+    if startSeconds < 0 then startSeconds = retryFrom(mediaPosition(), m.playedTo, m.seekLanding)
     if startSeconds > 0
         m.global.queueManager.callFunc("setTopStartingPoint", Int(startSeconds * 1000) * 10000&)
     end if
@@ -3028,6 +3052,7 @@ sub onPositionChanged()
     position = mediaPosition()
     ' An intro's position isn't the title's, and a stopped player reads 0
     if m.top.position > 0 and not m.LoadMetaDataTask.isIntro then m.playedTo = position
+    noteSeekLanded(position)
     duration = mediaDuration()
     if duration = 0
         m.osd.progressPercentage = 0
@@ -3344,6 +3369,8 @@ end function
 ' Seeks to a point of the title. One outside the stream that plays loads the item again from
 ' there, as Silo makes a stream from any point
 sub seekMedia(target as float)
+    m.seekLanding = target
+    m.seekLandingMisses = 0
     if streamHolds(target)
         holdSkipPrompts(target - m.timelineOffset)
         m.top.seek = target - m.timelineOffset

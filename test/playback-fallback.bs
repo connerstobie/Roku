@@ -79,6 +79,8 @@ sub testPlaybackFallback()
     assertEqual(retryAction(true, 3, "", 3), "fail", "And gives up after it")
     assertEqual(retryFrom(981.5, 975), 981.5, "A retry picks up where the stream is")
     assertEqual(retryFrom(0, 980), 980, "A stream that failed before reaching its start picks up where play got to, not from the start")
+    assertEqual(retryFrom(660, 650, 5351), 5351, "A retry while a seek is still landing picks up at the seek, not where play was")
+    assertEqual(retryFrom(0, 650, invalid), 650, "With no seek landing a retry keeps to where play got to")
 
     savedGlobal = m.global
     m.global = { session: { user: { settings: {} } } }
